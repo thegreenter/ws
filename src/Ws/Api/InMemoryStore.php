@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Greenter\Api;
+namespace Greenter\Ws\Api;
 
 use Greenter\Services\Api\BasicToken;
 use Greenter\Services\Api\TokenStoreInterface;

@@ -15,12 +15,13 @@
     },
     "type": "library",
     "require": {
-        "php": ">=7.4",
+        "php": ">=8.1",
         "ext-zlib": "*",
         "ext-dom": "*",
         "ext-soap": "*",
-        "greenter/core": "^5.0",
-        "greenter/gre-api": "^1.0",
+        "greenter/core": "^6.0",
+        "greenter/gre-api": "^2.0",
+        "greenter/xml-utils": "^6.0",
         "nelexa/zip": "^4.0"
     },
     "require-dev": {
@@ -29,7 +30,7 @@
     },
     "autoload": {
         "psr-4": {
-            "Greenter\\": "src/"
+            "Greenter\\Ws\\": "src/Ws/"
         }
     },
     "autoload-dev": {
@@ -42,7 +43,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-master": "5.0-dev"
+            "dev-master": "6.0-dev"
         }
     }
 }

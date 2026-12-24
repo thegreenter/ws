@@ -8,7 +8,7 @@
 
 declare(strict_types=1);
 
-namespace Greenter\Zip;
+namespace Greenter\Ws\Zip;
 
 /**
  * Interface DecompressInterface.

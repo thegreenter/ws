@@ -8,41 +8,31 @@
 
 namespace Greenter\Ws\Reader;
 
-use Exception;
+use Greenter\XmlUtils\XPathReader;
 
 /**
- * Class XmlFilenameExtractor.
+ * Nombre del archivo del comprobante (RUC-TIPO-SERIE-CORRELATIVO) a partir de su XML.
  */
 class XmlFilenameExtractor implements FilenameExtractorInterface
 {
     const CONCAT_CHR = '-';
 
     /**
-     * @var XmlReader
+     * @var XPathReader
      */
     private $reader;
-
-    /**
-     * XmlFilenameExtractor constructor.
-     *
-     * @param XmlReader $reader
-     */
-    public function __construct(XmlReader $reader)
-    {
-        $this->reader = $reader;
-    }
 
     /**
      * @param \DOMDocument|string $content
      *
      * @return string|null
      *
-     * @throws Exception
+     * @throws XmlReaderException Si el contenido no es XML o la versión UBL no está soportada
      */
     public function getFilename($content): ?string
     {
-        $doc = $this->reader->parseToDocument($content);
-        $this->reader->loadXpathFromDoc($doc);
+        $doc = (new XmlDocumentLoader())->load($content);
+        $this->reader = new XPathReader($doc);
 
         $nameType = $doc->documentElement->localName;
         $ruc = $this->getRuc($nameType);
@@ -59,7 +49,7 @@ class XmlFilenameExtractor implements FilenameExtractorInterface
     /**
      * @param string $nameType
      * @return null|string
-     * @throws Exception
+     * @throws XmlReaderException
      */
     private function getRuc($nameType)
     {
@@ -68,7 +58,7 @@ class XmlFilenameExtractor implements FilenameExtractorInterface
             case 'Retention':
                 return $this->reader->getValue('cac:AgentParty/cac:PartyIdentification/cbc:ID');
             case 'DespatchAdvice':
-                return $this->reader->getValue('cac:DespatchSupplierParty/cbc:CustomerAssignedAccountID');
+                return $this->reader->getValue('cac:DespatchSupplierParty/cac:Party/cac:PartyIdentification/cbc:ID');
             default:
                 return $this->getFromUblVersion();
         }
@@ -97,7 +87,7 @@ class XmlFilenameExtractor implements FilenameExtractorInterface
             case 'DebitNote':
                 return '08';
             case 'DespatchAdvice':
-                return '09';
+                return $this->reader->getValue('cbc:DespatchAdviceTypeCode', null, '09'); // 09: remitente, 31: transportista
             case 'Perception':
                 return '40';
             case 'Retention':

@@ -6,7 +6,7 @@
  * Time: 13:00.
  */
 
-namespace Greenter\Zip;
+namespace Greenter\Ws\Zip;
 
 use PhpZip\Constants\ZipCompressionMethod;
 use PhpZip\ZipFile;

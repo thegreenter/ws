@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Greenter\Api;
+namespace Greenter\Ws\Api;
 
 use DateInterval;
 use DateTime;
@@ -19,6 +19,11 @@ use GuzzleHttp\ClientInterface;
 
 class ApiFactory
 {
+    /**
+     * Vigencia (segundos) asumida cuando SUNAT no informa `expires_in`.
+     */
+    private const DEFAULT_TOKEN_TTL = 3600;
+
     private AuthApiInterface $api;
     private ClientInterface $client;
     private TokenStoreInterface $store;
@@ -56,27 +61,59 @@ class ApiFactory
 
         return new CpeApi(
             $this->client,
-            $config->setHost($this->cpeEndpoint ?? $config->getHostFromSettings(1))
+            $config->setHost($this->cpeEndpoint ?? Configuration::HOST_CPE)
         );
+    }
+
+    /**
+     * Descarta el token guardado, ejm: si el servicio lo rechazó antes de su vencimiento.
+     *
+     * @return bool false si no había un token vigente
+     */
+    public function discardToken(?string $clientId): bool
+    {
+        if ($this->getStoredToken($clientId) === null) {
+            return false;
+        }
+
+        // TokenStoreInterface no permite borrar: se reemplaza por uno vencido.
+        $this->store->set($clientId, new BasicToken('', new DateTime('@0')));
+
+        return true;
+    }
+
+    /**
+     * Token guardado, null si no hay o está por vencer.
+     */
+    private function getStoredToken(?string $clientId): ?string
+    {
+        $token = $this->store->get($clientId);
+        $value = $token?->getValue();
+        if ($token === null || $value === null || $value === '') {
+            return null;
+        }
+
+        return $token->getExpire() > $this->addSeconds(new DateTime(), 600) ? $value : null;
     }
 
     /**
      * @throws Exception
      */
-    private function getToken(?string $clientId, ?string $secret, ?string $user, ?string $password): ?string
+    private function getToken(?string $clientId, ?string $secret, ?string $user, ?string $password): string
     {
-        $tokenData = $this->store->get($clientId);
-        if ($tokenData && $tokenData->getExpire() > $this->addSeconds(new DateTime(), 600)) {
-            return $tokenData->getValue();
+        $cached = $this->getStoredToken($clientId);
+        if ($cached !== null) {
+            return $cached;
         }
 
+        // gre-api 2.0: parámetros string, un valor vacío lanza InvalidArgumentException
         $result = $this->api->getToken(
             'password',
             'https://api-cpe.sunat.gob.pe',
-            $clientId,
-            $secret,
-            $user,
-            $password
+            (string)$clientId,
+            (string)$secret,
+            (string)$user,
+            (string)$password
         );
 
         $token = $result->getAccessToken();
@@ -84,10 +121,18 @@ class ApiFactory
             throw new InvalidServiceResponseException('Cliente No autorizado');
         }
 
-        $expire =  $this->addSeconds(new DateTime(), $result->getExpiresIn());
+        $expire = $this->addSeconds(new DateTime(), $this->getTokenTtl($result->getExpiresIn()));
         $this->store->set($clientId, new BasicToken($token, $expire));
 
         return $token;
+    }
+
+    /**
+     * SUNAT puede omitir `expires_in` (issue #250): se usa la vigencia por defecto.
+     */
+    private function getTokenTtl(?int $expiresIn): int
+    {
+        return $expiresIn !== null && $expiresIn > 0 ? $expiresIn : self::DEFAULT_TOKEN_TTL;
     }
 
     /**

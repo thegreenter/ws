@@ -13,14 +13,12 @@ namespace Greenter\Ws\Services;
 use Greenter\Model\Response\BillResult;
 use Greenter\Model\Response\CdrResponse;
 use Greenter\Model\Response\Error;
-use Greenter\Validator\ErrorCodeProviderInterface;
+use Greenter\Core\Validator\ErrorCodeProviderInterface;
 use Greenter\Ws\Reader\CdrReaderInterface;
-use Greenter\Ws\Reader\DomCdrReader;
-use Greenter\Ws\Reader\XmlReader;
-use Greenter\Zip\CompressInterface;
-use Greenter\Zip\DecompressInterface;
-use Greenter\Zip\ZipDecompressDecorator;
-use Greenter\Zip\ZipFly;
+use Greenter\Ws\Reader\CdrZipReader;
+use Greenter\Ws\Zip\CompressInterface;
+use Greenter\Ws\Zip\DecompressInterface;
+use Greenter\Ws\Zip\ZipFly;
 use SoapFault;
 
 /**
@@ -56,13 +54,11 @@ class BaseSunat
     private $cdrReader;
 
     /**
-     * Propiedades públicas anteriores (compressor, decompressor, cdrReader).
+     * Se crea con el primer CDR y se reutiliza hasta cambiar el descompresor o el lector.
+     *
+     * @var CdrZipReader|null
      */
-    private const DEPRECATED_PROPERTIES = [
-        'compressor' => 'setCompressor',
-        'decompressor' => 'setDecompressor',
-        'cdrReader' => 'setCdrReader',
-    ];
+    private $cdrZipReader;
 
     /**
      * Compresión del XML a enviar (por defecto ZipFly).
@@ -84,6 +80,7 @@ class BaseSunat
     public function setDecompressor(?DecompressInterface $decompressor)
     {
         $this->decompressor = $decompressor;
+        $this->cdrZipReader = null;
 
         return $this;
     }
@@ -96,50 +93,9 @@ class BaseSunat
     public function setCdrReader(?CdrReaderInterface $cdrReader)
     {
         $this->cdrReader = $cdrReader;
+        $this->cdrZipReader = null;
 
         return $this;
-    }
-
-    /**
-     * @deprecated desde 5.5, se elimina en 6.0: acceso a las propiedades públicas compressor, decompressor
-     *             y cdrReader, usar setCompressor(), setDecompressor() y setCdrReader().
-     *
-     * @return mixed
-     */
-    public function __get(string $name)
-    {
-        if (!$this->isDeprecatedProperty($name)) {
-            trigger_error(sprintf('Undefined property: %s::$%s', static::class, $name), E_USER_WARNING);
-
-            return null;
-        }
-
-        return $this->{$name};
-    }
-
-    /**
-     * @deprecated desde 5.5, se elimina en 6.0: usar setCompressor(), setDecompressor() y setCdrReader().
-     *
-     * @param mixed $value
-     */
-    public function __set(string $name, $value): void
-    {
-        if (!$this->isDeprecatedProperty($name)) {
-            // Propiedad dinámica, igual que sin __set
-            $this->{$name} = $value;
-
-            return;
-        }
-
-        $this->{self::DEPRECATED_PROPERTIES[$name]}($value);
-    }
-
-    /**
-     * @deprecated desde 5.5, se elimina en 6.0.
-     */
-    public function __isset(string $name): bool
-    {
-        return isset(self::DEPRECATED_PROPERTIES[$name]) && isset($this->{$name});
     }
 
     /**
@@ -240,9 +196,7 @@ class BaseSunat
      */
     protected function compress(?string $filename, ?string $xml): ?string
     {
-        if (!$this->compressor) {
-            $this->compressor = new ZipFly();
-        }
+        $this->compressor ??= new ZipFly();
 
         return $this->compressor->compress($filename, $xml);
     }
@@ -254,13 +208,9 @@ class BaseSunat
      */
     protected function extractResponse(?string $zipContent): ?CdrResponse
     {
-        if (!$this->cdrReader) {
-            $this->cdrReader = new DomCdrReader(new XmlReader());
-        }
+        $this->cdrZipReader ??= new CdrZipReader($this->decompressor, $this->cdrReader);
 
-        $xml = $this->getXmlResponse($zipContent);
-
-        return $this->cdrReader->getCdrResponse($xml);
+        return $this->cdrZipReader->read($zipContent);
     }
 
     /**
@@ -297,40 +247,5 @@ class BaseSunat
         $result
             ->setSuccess(false)
             ->setError($error);
-    }
-
-    private function isDeprecatedProperty(string $name): bool
-    {
-        if (!isset(self::DEPRECATED_PROPERTIES[$name])) {
-            return false;
-        }
-
-        @trigger_error(sprintf('La propiedad pública "%s::$%s" está deprecada desde greenter/ws 5.5 y se elimina en 6.0, usar "%s()".', self::class, $name, self::DEPRECATED_PROPERTIES[$name]), E_USER_DEPRECATED);
-
-        return true;
-    }
-
-    private function getXmlResponse(?string $content)
-    {
-        if (!$this->decompressor) {
-            $this->decompressor = new ZipDecompressDecorator(new ZipFly());
-        }
-
-        $filter = function (?string $filename) {
-            return 'xml' === strtolower($this->getFileExtension($filename));
-        };
-        $files = $this->decompressor->decompress($content, $filter);
-
-        return 0 === count($files) ? '' : $files[0]['content'];
-    }
-
-    private function getFileExtension(?string $filename)
-    {
-        $lastDotPos = strrpos($filename, '.');
-        if (!$lastDotPos) {
-            return '';
-        }
-
-        return substr($filename, $lastDotPos + 1);
     }
 }
